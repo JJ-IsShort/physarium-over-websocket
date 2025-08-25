@@ -1,0 +1,10 @@
+[submodule "ext/lygia"]
+	path = ext/lygia
+	url = https://github.com/patriciogonzalezvivo/lygia.git
+[submodule "ext/websocket.zig"]
+	path = ext/websocket.zig
+	url = https://github.com/karlseguin/websocket.zig.git
+	branch = dev
+[submodule "ext/tracy"]
+	path = ext/tracy
+	url = https://github.com/tealsnow/zig-tracy.git

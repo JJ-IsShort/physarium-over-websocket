@@ -1,0 +1,51 @@
+#version 450
+
+layout(set = 2, binding = 0) uniform ParameterUBO {
+    float deltaTime;
+} uniforms;
+
+layout(set = 2, binding = 1) uniform SimulationParams {
+    float sample_distance;
+    float sample_angle;
+    float turn_rate;
+    float move_dist;
+    float sample_distance_mod;
+    float sample_angle_mod;
+    float turn_rate_mod;
+    float move_dist_mod;
+    uint density_scale;
+    float pheromone_decay_rate;
+} simulation_params;
+
+layout(local_size_x = 20, local_size_y = 20, local_size_z = 1) in;
+
+layout(r16f, set = 1, binding = 0) uniform image2D pheromone;
+layout(r32ui, set = 1, binding = 1) uniform uimage2D render_texture;
+layout(rgba16f, set = 1, binding = 2) uniform image2D display_texture;
+
+void main() {
+    ivec2 index = ivec2(gl_GlobalInvocationID.xy);
+
+    ivec2 image_size = imageSize(pheromone);
+    vec3 average = vec3(0);
+    for (int x = -1; x < 1; x++) {
+        for (int y = -1; y < 1; y++) {
+            ivec2 sample_point = ivec2(index.x + x, index.y + y);
+            sample_point.x = int(mod(sample_point.x + image_size.x, image_size.x));
+            sample_point.y = int(mod(sample_point.y + image_size.y, image_size.y));
+            average += imageLoad(pheromone, sample_point).xyz;
+        }
+    }
+
+    vec3 cell_pheromone = imageLoad(pheromone, index).xyz;
+    vec3 target_pheromone = (average / (3 * 3)) * simulation_params.pheromone_decay_rate;
+    vec3 pheromone_difference = cell_pheromone - target_pheromone;
+    uint rendered_density = imageLoad(render_texture, index).x;
+    float occupied = float(min(rendered_density, simulation_params.density_scale)) / float(simulation_params.density_scale);
+    imageStore(pheromone, index, vec4(max(cell_pheromone - pheromone_difference * uniforms.deltaTime, occupied), 1.));
+
+    //vec3 area_change = render_value - imageLoad(display_texture, index).xyz;
+
+    imageStore(render_texture, index, ivec4(0.));
+    imageStore(display_texture, index, vec4(vec3(occupied), 1.)); //area_change, 1.));
+}

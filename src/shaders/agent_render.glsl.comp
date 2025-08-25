@@ -1,0 +1,40 @@
+#version 450
+
+layout(set = 2, binding = 0) uniform ParameterUBO {
+    uint agentCount;
+} uniforms;
+
+struct Point {
+    vec2 position;
+    float heading;
+};
+
+layout(std140, set = 1, binding = 1) buffer PointsBuffer {
+    Point Points[];
+};
+layout(r32ui, set = 1, binding = 0) uniform uimage2D density_texture;
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+void main()
+{
+    uint index = gl_GlobalInvocationID.x + 65535 * gl_GlobalInvocationID.y;
+    if (index >= uniforms.agentCount) {
+        return;
+    }
+
+    Point point = Points[index];
+
+    // Get texture dimensions
+    ivec2 image_size = imageSize(density_texture);
+
+    // Convert normalized position to pixel coordinates
+    ivec2 pixel_pos = ivec2(point.position * vec2(image_size));
+
+    // Clamp to ensure we're within bounds (shouldn't be needed with mod, but safety first)
+    pixel_pos = clamp(pixel_pos, ivec2(0), image_size - 1);
+
+    // Atomically increment the count at this pixel
+    imageAtomicAdd(density_texture, pixel_pos, 1u);
+    // imageStore(display_texture, pixel_pos, 1.0);
+}

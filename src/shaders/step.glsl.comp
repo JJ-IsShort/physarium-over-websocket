@@ -1,0 +1,82 @@
+#version 450
+
+#include "../../ext/lygia/generative/cnoise.glsl"
+
+layout(set = 2, binding = 0) uniform ParameterUBO {
+    float deltaTime;
+    uint agentCount;
+} uniforms;
+
+layout(set = 2, binding = 1) uniform SimulationParams {
+    float sample_distance;
+    float sample_angle;
+    float turn_rate;
+    float move_dist;
+    float sample_distance_mod;
+    float sample_angle_mod;
+    float turn_rate_mod;
+    float move_dist_mod;
+    uint density_scale;
+    float pheromone_decay_rate;
+} simulation_params;
+
+struct Point {
+    vec2 position;
+    float heading;
+};
+
+layout(r16f, set = 1, binding = 0) uniform image2D pheromone;
+layout(std140, set = 1, binding = 1) buffer PointsBuffer {
+    Point Points[];
+};
+// layout(r16f, set = 1, binding = 1) uniform image2D display_texture;
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+void main()
+{
+    uint index = gl_GlobalInvocationID.x + 65535 * gl_GlobalInvocationID.y;
+    if (index > uniforms.agentCount) {
+        return;
+    }
+
+    Point point = Points[index];
+
+    ivec2 image_size = imageSize(pheromone);
+
+    float agent_sample = imageLoad(pheromone, ivec2(point.position.x * image_size.x, point.position.y * image_size.y)).x;
+
+    float mod_sample_angle = (simulation_params.sample_angle + simulation_params.sample_angle_mod * agent_sample);
+    float mod_sample_dist = (simulation_params.sample_distance + simulation_params.sample_distance_mod * agent_sample);
+    vec2 forward = vec2(cos(point.heading), sin(point.heading));
+    vec2 sample_left_loc = vec2(cos(point.heading + mod_sample_angle), sin(point.heading + mod_sample_angle)) * mod_sample_dist + point.position;
+    // sample_left_loc *= vec2(1., -1.);
+    vec2 sample_front_loc = forward * mod_sample_dist + point.position;
+    // sample_front_loc *= vec2(1., -1.);
+    vec2 sample_right_loc = vec2(cos(point.heading - mod_sample_angle), sin(point.heading - mod_sample_angle)) * mod_sample_dist + point.position;
+    // sample_right_loc *= vec2(1., -1.);
+
+    sample_left_loc.x = mod(sample_left_loc.x, 1.);
+    sample_left_loc.y = mod(sample_left_loc.y, 1.);
+    sample_front_loc.x = mod(sample_front_loc.x, 1.);
+    sample_front_loc.y = mod(sample_front_loc.y, 1.);
+    sample_right_loc.x = mod(sample_right_loc.x, 1.);
+    sample_right_loc.y = mod(sample_right_loc.y, 1.);
+
+    vec3 left_sample = imageLoad(pheromone, ivec2(sample_left_loc * image_size)).xyz;
+    vec3 front_sample = imageLoad(pheromone, ivec2(sample_front_loc * image_size)).xyz;
+    vec3 right_sample = imageLoad(pheromone, ivec2(sample_right_loc * image_size)).xyz;
+
+    float direction = ((front_sample.x >= left_sample.x) && (front_sample.x >= right_sample.x)) ? cnoise(point.position * 800.) * 5. :
+        ((left_sample.x >= right_sample.x) ? 1 : ((right_sample.x > left_sample.x) ? -1 : cnoise(point.position * 800.) * 5.));
+
+    point.heading += direction * (simulation_params.turn_rate + simulation_params.turn_rate_mod * agent_sample) * uniforms.deltaTime;
+
+    point.position += forward * uniforms.deltaTime * (simulation_params.move_dist + simulation_params.move_dist_mod * agent_sample);
+    point.position.x = mod(point.position.x, 1.);
+    point.position.y = mod(point.position.y, 1.);
+
+    // imageStore(display_texture, ivec2(point.position.x * image_size.x, point.position.y * image_size.y), vec4(1.));
+
+    Points[index] = point;
+}
